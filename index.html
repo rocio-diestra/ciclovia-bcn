@@ -10,15 +10,16 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Ciclovía">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#12a150">
+<meta name="theme-color" content="#000000">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
 :root{--g:#12a150;--r:#e5484d;--ink:#16181d;--mut:#6b7280;--bg:#fff;--line:#e5e7eb}
 @media (prefers-color-scheme:dark){:root{--ink:#f3f4f6;--mut:#9ca3af;--bg:#1b1d22;--line:#2f333b}}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;font:15px/1.35 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;color:var(--ink)}
-#map{position:absolute;inset:0}
-#panel{position:absolute;left:0;right:0;bottom:0;z-index:1000;background:var(--bg);border-radius:16px 16px 0 0;box-shadow:0 -4px 20px rgba(0,0,0,.18);padding:12px 12px calc(12px + env(safe-area-inset-bottom));max-height:62vh;overflow:auto}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);font:15px/1.35 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;color:var(--ink)}
+#map{position:fixed;inset:0}
+#topfill{position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:#000;z-index:1200}
+#panel{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:var(--bg);border-radius:16px 16px 0 0;box-shadow:0 -4px 20px rgba(0,0,0,.18);padding:12px 12px calc(12px + env(safe-area-inset-bottom));max-height:62vh;overflow:auto}
 @media (min-width:700px){#panel{left:12px;right:auto;bottom:12px;width:400px;border-radius:16px;max-height:calc(100vh - 24px)}}
 .row{display:flex;gap:8px;align-items:center;margin-bottom:8px;position:relative}
 .dot{flex:none;width:26px;height:26px;border-radius:50%;color:#fff;font-weight:700;font-size:13px;display:grid;place-items:center}
@@ -51,13 +52,13 @@ button.p{background:var(--g);border-color:var(--g);color:#fff;font-weight:600}
 .pin{width:28px;height:28px;border-radius:50%;color:#fff;font-weight:700;display:grid;place-items:center;border:2px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.4);font-size:13px}
 
 .me{width:18px;height:18px;border-radius:50%;background:#2f7bff;border:3px solid #fff;box-shadow:0 0 0 2px rgba(47,123,255,.35),0 1px 6px rgba(0,0,0,.4)}
-#nav{position:absolute;left:0;right:0;top:0;z-index:1500;background:#0f7a3d;color:#fff;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;display:flex;gap:12px;align-items:center}
+#nav{position:fixed;left:0;right:0;top:0;z-index:1500;background:#0f7a3d;color:#fff;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;display:flex;gap:12px;align-items:center}
 #navArrow{font-size:38px;line-height:1;width:48px;text-align:center}
 #nav .nt{flex:1;min-width:0}
 #navDist{font-size:26px;font-weight:700;line-height:1.1}
 #navTxt{font-size:15px;opacity:.95}
 #nav button{color:#fff;border-color:rgba(255,255,255,.5)}
-#navbar{position:absolute;left:0;right:0;bottom:0;z-index:1500;background:var(--bg);padding:10px 14px calc(10px + env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center;box-shadow:0 -4px 20px rgba(0,0,0,.18)}
+#navbar{position:fixed;left:0;right:0;bottom:0;z-index:1500;background:var(--bg);padding:10px 14px calc(10px + env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center;box-shadow:0 -4px 20px rgba(0,0,0,.18)}
 #navbar span{flex:1;font-weight:600}
 .leg{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
 .leg:first-of-type{border-top:0}
@@ -71,6 +72,7 @@ button.p{background:var(--g);border-color:var(--g);color:#fff;font-weight:600}
 </head>
 <body>
 <div id="map"></div>
+<div id="topfill"></div>
 
 <div id="panel">
   <div class="row"><span class="dot" style="background:var(--g)">A</span><input id="inA" placeholder="From — tap map, search or use location" autocomplete="off"><button id="loc" title="My location">◎</button><div class="sug" id="sugA" hidden></div></div>
