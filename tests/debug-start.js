@@ -1,0 +1,10 @@
+const fs=require('fs'),path=require('path');
+const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+const core=html.split('/*CORE-START*/')[1].split('/*CORE-END*/')[0];
+const C=new Function(core+';return {buildGraph,snap,astar,routePoints,dist};')();
+const G=C.buildGraph(JSON.parse(fs.readFileSync(path.join(__dirname,'..','data','osm.json'))).elements);
+const A={lat:+process.argv[2],lng:+process.argv[3]},B={lat:+process.argv[4],lng:+process.argv[5]};
+const s=C.snap(G,A.lat,A.lng),t=C.snap(G,B.lat,B.lng);
+console.log('snap A',s.dist.toFixed(0),'m  snap B',t.dist.toFixed(0),'m');
+const P=C.routePoints(G,C.astar(G,s.node,t.node));
+P.slice(0,14).forEach((p,i)=>console.log(i,p.lat.toFixed(5),p.lon.toFixed(5),Math.round(p.cum),p.seg,p.name));

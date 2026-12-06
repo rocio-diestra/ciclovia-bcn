@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ciclovía BCN</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ciclovía">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#12a150">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--g:#12a150;--r:#e5484d;--ink:#16181d;--mut:#6b7280;--bg:#fff;--line:#e5e7eb}
+@media (prefers-color-scheme:dark){:root{--ink:#f3f4f6;--mut:#9ca3af;--bg:#1b1d22;--line:#2f333b}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font:15px/1.35 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;color:var(--ink)}
+#map{position:absolute;inset:0}
+#panel{position:absolute;left:0;right:0;bottom:0;z-index:1000;background:var(--bg);border-radius:16px 16px 0 0;box-shadow:0 -4px 20px rgba(0,0,0,.18);padding:12px 12px calc(12px + env(safe-area-inset-bottom));max-height:62vh;overflow:auto}
+@media (min-width:700px){#panel{left:12px;right:auto;bottom:12px;width:400px;border-radius:16px;max-height:calc(100vh - 24px)}}
+.row{display:flex;gap:8px;align-items:center;margin-bottom:8px;position:relative}
+.dot{flex:none;width:26px;height:26px;border-radius:50%;color:#fff;font-weight:700;font-size:13px;display:grid;place-items:center}
+.row input{flex:1;min-width:0;font:inherit;color:inherit;background:transparent;border:1.5px solid var(--line);border-radius:10px;padding:9px 10px}
+.row input.active{border-color:var(--g)}
+button{font:inherit;color:inherit;background:transparent;border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;cursor:pointer}
+button.p{background:var(--g);border-color:var(--g);color:#fff;font-weight:600}
+.sug{position:absolute;left:34px;right:0;top:100%;z-index:5;background:var(--bg);border:1px solid var(--line);border-radius:10px;overflow:hidden;box-shadow:0 6px 18px rgba(0,0,0,.2)}
+.sug div{padding:9px 10px;border-bottom:1px solid var(--line);font-size:13px;cursor:pointer}
+.sug div:last-child{border:0}
+#res{margin-top:4px}
+.big{font-size:22px;font-weight:700}
+.big small{font-size:14px;font-weight:500;color:var(--mut)}
+.bar{display:flex;height:8px;border-radius:4px;overflow:hidden;margin:8px 0;background:var(--line)}
+.bar i{display:block;height:100%}
+.mut{color:var(--mut);font-size:13px}
+.gap{display:flex;justify-content:space-between;gap:8px;padding:7px 9px;margin-top:6px;border:1px solid var(--line);border-left:4px solid var(--r);border-radius:8px;font-size:13px;cursor:pointer}
+.warn{color:var(--r);font-size:13px;margin-top:6px}
+.tools{display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:8px}
+.tools label{font-size:13px;color:var(--mut)}
+#loader{position:absolute;inset:0;z-index:2000;background:var(--bg);display:grid;place-items:center;text-align:center;padding:24px}
+#loader .box{max-width:320px}
+.spin{width:34px;height:34px;border:4px solid var(--line);border-top-color:var(--g);border-radius:50%;margin:0 auto 14px;animation:s 1s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+.pin{width:28px;height:28px;border-radius:50%;color:#fff;font-weight:700;display:grid;place-items:center;border:2px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.4);font-size:13px}
+
+.me{width:18px;height:18px;border-radius:50%;background:#2f7bff;border:3px solid #fff;box-shadow:0 0 0 2px rgba(47,123,255,.35),0 1px 6px rgba(0,0,0,.4)}
+#nav{position:absolute;left:0;right:0;top:0;z-index:1500;background:#0f7a3d;color:#fff;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;display:flex;gap:12px;align-items:center}
+#navArrow{font-size:38px;line-height:1;width:48px;text-align:center}
+#nav .nt{flex:1;min-width:0}
+#navDist{font-size:26px;font-weight:700;line-height:1.1}
+#navTxt{font-size:15px;opacity:.95}
+#nav button{color:#fff;border-color:rgba(255,255,255,.5)}
+#navbar{position:absolute;left:0;right:0;bottom:0;z-index:1500;background:var(--bg);padding:10px 14px calc(10px + env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center;box-shadow:0 -4px 20px rgba(0,0,0,.18)}
+#navbar span{flex:1;font-weight:600}
+.leg{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
+.leg:first-of-type{border-top:0}
+.leg b{font-weight:600}
+.leg button{padding:3px 8px;font-size:12px;margin-left:auto;flex:none}
+.leg .ic{flex:none;width:22px;text-align:center}
+.pop button{margin:4px 4px 0 0;padding:5px 8px;font-size:13px;color:#16181d;border-color:#ccc}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="panel">
+  <div class="row"><span class="dot" style="background:var(--g)">A</span><input id="inA" placeholder="From — tap map, search or use location" autocomplete="off"><button id="loc" title="My location">◎</button><div class="sug" id="sugA" hidden></div></div>
+  <div class="row"><span class="dot" style="background:#2563eb">B</span><input id="inB" placeholder="To" autocomplete="off"><button id="swap" title="Swap">⇅</button><div class="sug" id="sugB" hidden></div></div>
+  <div class="tools" style="margin:0 0 6px"><label><input type="checkbox" id="useBicing" checked> Use Bicing (pick-up and drop-off stations)</label></div>
+  <div id="res" class="mut">Tap the map or search two places. Long-press the map to block a spot (roadworks).</div>
+  <button id="start" class="p" style="width:100%;margin-top:8px" hidden>▶ Start navigation</button>
+  <div class="tools">
+    <label><input type="checkbox" id="showNet" checked> Show ciclovías</label>
+    <span class="mut" id="age"></span>
+    <button id="refresh" title="Re-download street data">↻ Data</button>
+  </div>
+</div>
+
+<div id="nav" hidden><div id="navArrow">⬆</div><div class="nt"><div id="navDist"></div><div id="navTxt"></div></div><button id="snd" title="Voice">🔊</button></div>
+<div id="navbar" hidden><span id="navRem"></span><button id="recenter" hidden>⌖</button><button id="endNav" class="p" style="background:var(--r);border-color:var(--r)">End</button></div>
+
+<div id="loader"><div class="box"><div class="spin"></div><div id="lmsg">Loading…</div><div id="lerr" class="warn"></div><button id="retry" class="p" hidden style="margin-top:12px">Retry</button></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+/*CORE-START*/
+// ---------- Tunables ----------
+const BBOX = {s:41.315, w:2.050, n:41.470, e:2.235};
+// Cost multiplier per metre. Segregated lane = 1. Everything else is a "gap" and costs more,
+// so the router only leaves the lanes when it has to, and then picks the calmest street.
+const GAP_COST = {living_street:4, residential:6, unclassified:8, tertiary:14, tertiary_link:14,
+                  secondary:30, secondary_link:30, primary:60, primary_link:60, path:4};
+const SPEED_KMH = 16;
+const KEEP_TAGS = ['highway','name','oneway','oneway:bicycle','junction','bicycle','access','maxspeed',
+  'zone:maxspeed','zone:traffic','cycleway','cycleway:left','cycleway:right','cycleway:both',
+  'cycleway:left:oneway','cycleway:right:oneway','cycleway:both:oneway','segregated'];
+
+function classify(t){
+  const hw = t.highway;
+  if (t.access==='no' || t.access==='private' || t.bicycle==='no' || t.bicycle==='dismount') return null;
+  if (hw==='cycleway') return {seg:true, mult:1};
+  let mult;
+  if (hw==='path'){ if(!/^(designated|yes)$/.test(t.bicycle||'')) return null; mult = GAP_COST.path; }
+  else { mult = GAP_COST[hw]; if(!mult) return null;
+    if (hw==='residential' || hw==='unclassified'){
+      const ms = parseInt(t.maxspeed,10);
+      if (t['zone:maxspeed']==='ES:30' || t['zone:traffic']==='ES:living_street' || ms<=30) mult = Math.min(mult,5);
+    } }
+  const sides = ['cycleway','cycleway:left','cycleway:right','cycleway:both'];
+  if (sides.some(k=>/^(track|opposite_track)$/.test(t[k]||''))) return {seg:true, mult:1};
+  return {seg:false, mult};
+}
+function directions(t, seg){
+  let fwd=true, bwd=true;
+  const ow = t.oneway;
+  if (t.junction==='roundabout' || /^(yes|true|1)$/.test(ow||'')) bwd=false;
+  else if (ow==='-1') fwd=false;
+  if (t['oneway:bicycle']==='no') {fwd=true; bwd=true;}
+  else if (t.highway!=='cycleway' && seg){
+    const twoWay = ['cycleway:left:oneway','cycleway:right:oneway','cycleway:both:oneway'].some(k=>t[k]==='no')
+      || ['cycleway','cycleway:left','cycleway:right','cycleway:both'].some(k=>/opposite/.test(t[k]||''));
+    if (twoWay) {fwd=true; bwd=true;}
+  } else if (t.highway!=='cycleway' && !seg){
+    if (['cycleway','cycleway:left','cycleway:right','cycleway:both'].some(k=>/opposite/.test(t[k]||''))) {fwd=true; bwd=true;}
+  }
+  return [fwd,bwd];
+}
+function dist(la1,lo1,la2,lo2){
+  const x=(lo2-lo1)*Math.cos((la1+la2)*Math.PI/360)*111195, y=(la2-la1)*111195;
+  return Math.sqrt(x*x+y*y);
+}
+
+function buildGraph(elements){
+  const idx = new Map(), lat=[], lon=[];
+  const eF=[], eT=[], eL=[], eC=[], eS=[], eW=[], ways=[];
+  function node(id,la,lo){ let i=idx.get(id); if(i===undefined){ i=lat.length; idx.set(id,i); lat.push(la); lon.push(lo);} return i; }
+  for (const w of elements){
+    const t=w.t, c=classify(t); if(!c) continue;
+    const wi = ways.length;
+    ways.push({name:t.name||'', hw:t.highway, seg:c.seg, g:w.g});
+    const [fwd,bwd]=directions(t,c.seg);
+    let prev=-1;
+    for (let k=0;k<w.n.length;k++){
+      const cur=node(w.n[k], w.g[2*k], w.g[2*k+1]);
+      if (prev>=0 && prev!==cur){
+        const len=dist(lat[prev],lon[prev],lat[cur],lon[cur]), cost=len*c.mult;
+        if (fwd){eF.push(prev);eT.push(cur);eL.push(len);eC.push(cost);eS.push(c.seg?1:0);eW.push(wi);}
+        if (bwd){eF.push(cur);eT.push(prev);eL.push(len);eC.push(cost);eS.push(c.seg?1:0);eW.push(wi);}
+      }
+      prev=cur;
+    }
+  }
+  const N=lat.length, E=eF.length;
+  // largest connected component (undirected) so snapping never lands on an island
+  const par=new Int32Array(N); for(let i=0;i<N;i++)par[i]=i;
+  const find=a=>{while(par[a]!==a){par[a]=par[par[a]];a=par[a];}return a;};
+  for(let e=0;e<E;e++){const a=find(eF[e]),b=find(eT[e]); if(a!==b)par[a]=b;}
+  const size=new Int32Array(N); for(let i=0;i<N;i++)size[find(i)]++;
+  let best=0,bs=-1; for(let i=0;i<N;i++) if(size[i]>bs){bs=size[i];best=i;}
+  const root=find(best), main=new Uint8Array(N); for(let i=0;i<N;i++) main[i]=find(i)===root?1:0;
+  // CSR adjacency
+  const head=new Int32Array(N+1); for(let e=0;e<E;e++)head[eF[e]+1]++;
+  for(let i=0;i<N;i++)head[i+1]+=head[i];
+  const fill=head.slice(0,N), order=new Int32Array(E);
+  for(let e=0;e<E;e++) order[fill[eF[e]]++]=e;
+  // snap grid
+  const CELL=0.0015, grid=new Map();
+  for(let i=0;i<N;i++){ if(!main[i]) continue; const k=Math.floor(lat[i]/CELL)+','+Math.floor(lon[i]/CELL);
+    let a=grid.get(k); if(!a){a=[];grid.set(k,a);} a.push(i); }
+  return {N,E,lat:Float64Array.from(lat),lon:Float64Array.from(lon),eF:Int32Array.from(eF),eT:Int32Array.from(eT),
+    eL:Float64Array.from(eL),eC:Float64Array.from(eC),eC0:Float64Array.from(eC),eS:Uint8Array.from(eS),eW:Int32Array.from(eW),head,order,ways,grid,CELL,main};
+}
+
+function snap(G,la,lo){
+  const cx=Math.floor(la/G.CELL), cy=Math.floor(lo/G.CELL);
+  let best=-1,bd=Infinity,found=-1;
+  for(let r=0;r<=40;r++){
+    for(let x=cx-r;x<=cx+r;x++) for(let y=cy-r;y<=cy+r;y++){
+      if(Math.max(Math.abs(x-cx),Math.abs(y-cy))!==r) continue;
+      const a=G.grid.get(x+','+y); if(!a) continue;
+      for(const i of a){const d=dist(la,lo,G.lat[i],G.lon[i]); if(d<bd){bd=d;best=i;}}
+    }
+    if(best>=0 && found<0) found=r;
+    if(found>=0 && r>=found+1) break;
+  }
+  return best<0?null:{node:best,dist:bd};
+}
+
+function astar(G,s,t){
+  const N=G.N, g=new Float64Array(N).fill(Infinity), pe=new Int32Array(N).fill(-1), done=new Uint8Array(N);
+  const tl=G.lat[t], to=G.lon[t];
+  const hf=[], hn=[];
+  function push(f,n){let i=hf.length;hf.push(f);hn.push(n);while(i>0){const p=(i-1)>>1;if(hf[p]<=f)break;hf[i]=hf[p];hn[i]=hn[p];i=p;}hf[i]=f;hn[i]=n;}
+  function pop(){const rn=hn[0];const lf=hf.pop(),ln=hn.pop();const n=hf.length;if(n>0){let i=0;while(true){let c=2*i+1;if(c>=n)break;if(c+1<n&&hf[c+1]<hf[c])c++;if(hf[c]>=lf)break;hf[i]=hf[c];hn[i]=hn[c];i=c;}hf[i]=lf;hn[i]=ln;}return rn;}
+  g[s]=0; push(dist(G.lat[s],G.lon[s],tl,to),s);
+  while(hf.length){
+    const u=pop(); if(done[u]) continue; done[u]=1;
+    if(u===t) break;
+    for(let k=G.head[u];k<G.head[u+1];k++){
+      const e=G.order[k], v=G.eT[e], ng=g[u]+G.eC[e];
+      if(ng<g[v]){g[v]=ng;pe[v]=e;push(ng+dist(G.lat[v],G.lon[v],tl,to),v);}
+    }
+  }
+  if(g[t]===Infinity) return null;
+  const edges=[]; let n=t; while(n!==s){const e=pe[n];edges.push(e);n=G.eF[e];}
+  edges.reverse(); return edges;
+}
+
+function summarize(G,edges){
+  const segs=[]; let cur=null;
+  for(const e of edges){
+    const seg=G.eS[e]===1;
+    if(!cur||cur.seg!==seg){cur={seg,len:0,pts:[[G.lat[G.eF[e]],G.lon[G.eF[e]]]],names:{}};segs.push(cur);}
+    cur.len+=G.eL[e]; cur.pts.push([G.lat[G.eT[e]],G.lon[G.eT[e]]]);
+    const w=G.ways[G.eW[e]], nm=w.name||(w.hw==='path'?'path':'unnamed street'); cur.names[nm]=(cur.names[nm]||0)+G.eL[e];
+  }
+  let total=0,segLen=0; for(const s of segs){total+=s.len; if(s.seg)segLen+=s.len;}
+  for(const s of segs){ s.name=Object.entries(s.names).sort((a,b)=>b[1]-a[1])[0]?.[0]||''; }
+  const gaps=segs.filter(s=>!s.seg && s.len>=1);
+  return {segs,total,segLen,gapLen:total-segLen,gaps};
+}
+
+function bearing(la1,lo1,la2,lo2){const y=(lo2-lo1)*Math.cos((la1+la2)*Math.PI/360), x=la2-la1; return (Math.atan2(y,x)*180/Math.PI+360)%360;}
+function dirName(b){return ['north','northeast','east','southeast','south','southwest','west','northwest'][Math.round(b/45)%8];}
+function wayName(G,e){const w=G.ways[G.eW[e]]; return w.name||(w.hw==='cycleway'?'the ciclovía':w.hw==='path'?'the path':'the street');}
+function routePoints(G,edges){
+  const P=[]; let cum=0;
+  for(let i=0;i<edges.length;i++){
+    const e=edges[i], nx=edges[i+1];
+    if(i===0) P.push({lat:G.lat[G.eF[e]],lon:G.lon[G.eF[e]],cum:0,seg:G.eS[e]===1,name:wayName(G,e)});
+    cum+=G.eL[e];
+    P.push({lat:G.lat[G.eT[e]],lon:G.lon[G.eT[e]],cum,seg:G.eS[nx!==undefined?nx:e]===1,name:wayName(G,nx!==undefined?nx:e)});
+  }
+  return P;
+}
+function buildSteps(P,endText){
+  const n=P.length, steps=[];
+  const ahead=(i,d)=>{let j=i;while(j<n-1&&P[j].cum-P[i].cum<d)j++;return j;};
+  const behind=(i,d)=>{let j=i;while(j>0&&P[i].cum-P[j].cum<d)j--;return j;};
+  const j0=ahead(0,15);
+  steps.push({at:0,arrow:'⬆',text:`Head ${dirName(bearing(P[0].lat,P[0].lon,P[j0].lat,P[j0].lon))} on ${P[0].name}`+(P[0].seg?' (ciclovía)':'')});
+  const MINGAP=25; let lastMag=0;
+  for(let i=1;i<n-1;i++){
+    const b=behind(i,15), a=ahead(i,15);
+    const bin=bearing(P[b].lat,P[b].lon,P[i].lat,P[i].lon), bout=bearing(P[i].lat,P[i].lon,P[a].lat,P[a].lon);
+    const delta=((bout-bin+540)%360)-180, mag=Math.abs(delta), segChange=P[i-1].seg!==P[i].seg;
+    const outName=P[a].name, sameStreet=outName===P[b].name&&P[b].seg===P[a].seg;
+    // gentle bends on the same street are not instructions
+    if(!segChange && (mag<40 || (sameStreet&&mag<90))) continue;
+    const prev=steps[steps.length-1], close=steps.length>1&&P[i].cum-prev.at<MINGAP;
+    if(close && mag<=lastMag) continue;               // keep the sharper of two nearby turns
+    const side=delta>0?'right':'left'; let text='',arrow='⬆';
+    if(mag>=40){ text=(mag>=135?'Sharp ':mag>=70?'Turn ':'Bear ')+side+' onto '+outName; arrow=mag>=135?(delta>0?'↪':'↩'):mag>=70?(delta>0?'→':'←'):(delta>0?'↗':'↖'); }
+    if(segChange){
+      if(P[i].seg){ if(!text) text='Rejoin the ciclovía'; else if(!/ciclovía/.test(text)) text+=' · rejoin the ciclovía'; }
+      else{ let j=i; while(j<n-1&&!P[j].seg)j++; text=(text?text+' · ':'')+`leave the ciclovía: ${Math.round(P[j].cum-P[i].cum)} m on ${P[i].name}`; arrow=arrow==='⬆'?'⚠':arrow; }
+    }
+    const st={at:P[i].cum,lat:P[i].lat,lon:P[i].lon,arrow,text};
+    if(close){ steps[steps.length-1]=st; } else steps.push(st);
+    lastMag=mag;
+  }
+  steps.push({at:P[n-1].cum,arrow:'⚑',text:endText});
+  return steps;
+}
+function project(P,la,lo){
+  const kx=Math.cos(la*Math.PI/180)*111195, ky=111195; let best={off:Infinity,along:0,i:0};
+  for(let i=0;i<P.length-1;i++){
+    const ax=(P[i].lon-lo)*kx, ay=(P[i].lat-la)*ky, bx=(P[i+1].lon-lo)*kx, by=(P[i+1].lat-la)*ky;
+    const dx=bx-ax, dy=by-ay, L2=dx*dx+dy*dy; let t=L2?-(ax*dx+ay*dy)/L2:0; t=Math.max(0,Math.min(1,t));
+    const px=ax+t*dx, py=ay+t*dy, d=Math.sqrt(px*px+py*py);
+    if(d<best.off) best={off:d,along:P[i].cum+t*(P[i+1].cum-P[i].cum),i};
+  }
+  return best;
+}
+function nearestStations(list,la,lo,k){
+  return list.map((st,i)=>({st,d:dist(la,lo,st.lat,st.lon)})).sort((a,b)=>a.d-b.d).slice(0,k);
+}
+function applyBlocks(G,blocks){
+  G.eC.set(G.eC0); if(!blocks.length) return;
+  for(let e=0;e<G.E;e++){
+    const f=G.eF[e],t=G.eT[e],la=(G.lat[f]+G.lat[t])/2,lo=(G.lon[f]+G.lon[t])/2;
+    for(const b of blocks){ if(dist(la,lo,b.lat,b.lng)<=b.r){G.eC[e]=G.eL[e]*500;break;} }
+  }
+}
+/*CORE-END*/
+
+// ---------- App ----------
+(function(){
+if (typeof L==='undefined') return;
+const $=id=>document.getElementById(id);
+const WALK_KMH=4.8, WALK_DETOUR=1.25;
+const map=L.map('map',{zoomControl:false,preferCanvas:true}).fitBounds([[BBOX.s+.03,BBOX.w+.04],[BBOX.n-.03,BBOX.e-.04]]);
+L.control.zoom({position:'topright'}).addTo(map);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',{maxZoom:19,
+  attribution:'© OpenStreetMap contributors © CARTO'}).addTo(map);
+const canvas=L.canvas({padding:.5});
+const netLayer=L.layerGroup().addTo(map), stLayer=L.layerGroup().addTo(map), blockLayer=L.layerGroup().addTo(map), routeLayer=L.layerGroup().addTo(map);
+let G=null, rec=null, stations=[];
+const pts={A:null,B:null}, markers={A:null,B:null}; let active='A';
+let plan=null; const sel={pi:0,di:0};
+let blocks=[]; try{blocks=JSON.parse(localStorage.getItem('blocks')||'[]');}catch(e){}
+const km=m=>m>=1000?(m/1000).toFixed(1)+' km':Math.round(m)+' m';
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---------- storage ----------
+function idb(){return new Promise((res,rej)=>{const r=indexedDB.open('ciclo-bcn',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
+async function idbGet(k){try{const db=await idb();return await new Promise((res,rej)=>{const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);});}catch(e){return null;}}
+async function idbSet(k,v){try{const db=await idb();await new Promise((res,rej)=>{const tx=db.transaction('kv','readwrite');tx.objectStore('kv').put(v,k);tx.oncomplete=res;tx.onerror=()=>rej(tx.error);});}catch(e){}}
+
+// ---------- data ----------
+const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+const BB=`${BBOX.s},${BBOX.w},${BBOX.n},${BBOX.e}`;
+const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error('Timed out')),ms))]);
+async function overpass(q,ms){
+  let last;
+  for(const url of OVERPASS){
+    try{
+      const r=await withTimeout(fetch(url,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}}),ms);
+      if(!r.ok) throw new Error('Overpass HTTP '+r.status);
+      const txt=await r.text(); let j; try{ j=JSON.parse(txt); }catch(_){ throw new Error('Overpass busy or returned an error page'); } if(!j.elements||!j.elements.length) throw new Error('Empty response'); return j;
+    }catch(e){last=e;}
+  }
+  throw last||new Error('Download failed');
+}
+function slim(w){const t={};for(const k of KEEP_TAGS) if(w.tags&&w.tags[k]!==undefined)t[k]=w.tags[k];
+  const g=new Array(w.geometry.length*2);for(let i=0;i<w.geometry.length;i++){g[2*i]=w.geometry[i].lat;g[2*i+1]=w.geometry[i].lon;}
+  return {t,n:w.nodes,g};}
+async function loadData(force){
+  if(!force){const c=await idbGet('osm-v2'); if(c&&c.elements) return c;}
+  $('lmsg').textContent='Downloading Barcelona street data (one time)…';
+  let why='';
+  try{ const r=await withTimeout(fetch('data/osm.json'),120000); if(!r.ok) why='data/osm.json HTTP '+r.status; else { const j=await r.json(); if(j.elements&&j.elements.length>1000){ await idbSet('osm-v2',j); return j; } why='data/osm.json is empty'; } }catch(e){ why='data/osm.json: '+(e&&e.message||e); }
+  const q=`[out:json][timeout:180];(way["highway"="cycleway"](${BB});way["highway"="path"]["bicycle"~"^(designated|yes)$"](${BB});way["highway"~"^(living_street|residential|unclassified|tertiary|tertiary_link|secondary|secondary_link|primary|primary_link)$"](${BB}););out body geom;`;
+  let j; try{ j=await overpass(q,200000); }catch(e){ throw new Error(why+' — and the Overpass fallback failed ('+(e&&e.message||e)+'). Open the app from the Netlify link, with the data folder uploaded.'); }
+  const out={ts:Date.now(),elements:j.elements.filter(w=>w.geometry&&w.nodes).map(slim)};
+  await idbSet('osm-v2',out); return out;
+}
+async function loadStations(force){
+  if(!force){const c=await idbGet('st-v2'); if(c&&c.list&&c.list.length) return c.list;}
+  let list=[];
+  try{ const r=await withTimeout(fetch('data/stations.json'),20000); if(r.ok){ const j=await r.json(); if(j.list&&j.list.length>=50){ await idbSet('st-v2',j); return j.list; } } }catch(e){}
+  try{ // official Bicing feed first
+    const r=await withTimeout(fetch('https://barcelona.publicbikesystem.net/customer/gbfs/v2/en/station_information'),8000);
+    const j=await r.json();
+    list=j.data.stations.map(s=>({id:'g'+s.station_id,name:s.name,lat:s.lat,lon:s.lon})).filter(s=>s.lat>=BBOX.s&&s.lat<=BBOX.n&&s.lon>=BBOX.w&&s.lon<=BBOX.e);
+  }catch(e){list=[];}
+  if(list.length<50){ // fall back to OpenStreetMap
+    try{
+      const j=await overpass(`[out:json][timeout:60];nwr["amenity"="bicycle_rental"](${BB});out center tags;`,70000);
+      const all=j.elements.map(el=>({id:'o'+el.id,name:(el.tags&&(el.tags.name||el.tags.ref))||'Bicing station',lat:el.lat??el.center?.lat,lon:el.lon??el.center?.lon,
+        b:/bicing/i.test([el.tags?.name,el.tags?.network,el.tags?.operator,el.tags?.brand].join(' '))})).filter(s=>s.lat&&s.lon);
+      const bi=all.filter(s=>s.b); list=bi.length>=50?bi:all;
+    }catch(e){}
+  }
+  if(list.length) await idbSet('st-v2',{ts:Date.now(),list});
+  return list;
+}
+function drawNetwork(){
+  netLayer.clearLayers();
+  for(const w of G.ways){ if(!w.seg) continue; const ll=[]; for(let i=0;i<w.g.length;i+=2) ll.push([w.g[i],w.g[i+1]]);
+    L.polyline(ll,{renderer:canvas,color:'#12a150',weight:2.5,opacity:.55,interactive:false}).addTo(netLayer); }
+}
+function drawStations(){
+  stLayer.clearLayers();
+  for(const st of stations){
+    const m=L.circleMarker([st.lat,st.lon],{renderer:canvas,radius:5,color:'#fff',weight:1.5,fillColor:'#d6336c',fillOpacity:.9});
+    m.on('click',e=>{L.DomEvent.stopPropagation(e);
+      const d=document.createElement('div');d.className='pop';d.innerHTML=`<b>${esc(st.name)}</b><br>`;
+      const a=document.createElement('button');a.textContent='Pick up here';a.onclick=()=>{map.closePopup();forceStation('pick',st);};
+      const b=document.createElement('button');b.textContent='Drop off here';b.onclick=()=>{map.closePopup();forceStation('drop',st);};
+      d.append(a,b);L.popup().setLatLng([st.lat,st.lon]).setContent(d).openOn(map);});
+    m.addTo(stLayer);
+  }
+}
+async function init(force){
+  $('loader').hidden=false; $('retry').hidden=true; $('lerr').textContent=''; $('lmsg').textContent='Loading…';
+  document.querySelector('.spin').style.display='';
+  try{
+    rec=await loadData(force);
+    $('lmsg').textContent='Building the bike graph…';
+    await new Promise(r=>setTimeout(r,30));
+    G=buildGraph(rec.elements);
+    applyBlocks(G,blocks); drawNetwork(); drawBlocks();
+    $('age').textContent='Data: '+new Date(rec.ts).toLocaleDateString();
+    $('lmsg').textContent='Loading Bicing stations…';
+    stations=await loadStations(force); drawStations();
+    $('useBicing').disabled=stations.length<2;
+    if(stations.length<2){$('useBicing').checked=false;}
+    $('loader').hidden=true;
+    makePlan(true);
+  }catch(e){
+    $('lerr').textContent='Could not load data: '+(e&&e.message||e);
+    $('lmsg').textContent=''; $('retry').hidden=false; document.querySelector('.spin').style.display='none';
+  }
+}
+$('retry').onclick=()=>init(true);
+$('refresh').onclick=()=>init(true);
+$('showNet').onchange=e=>{e.target.checked?map.addLayer(netLayer):map.removeLayer(netLayer);};
+$('useBicing').onchange=()=>{sel.pi=0;sel.di=0;makePlan(true);};
+
+// ---------- blocked spots (roadworks) ----------
+function drawBlocks(){
+  blockLayer.clearLayers();
+  blocks.forEach((b,i)=>{
+    const c=L.circle([b.lat,b.lng],{radius:b.r,color:'#e5484d',weight:2,dashArray:'4 4',fillColor:'#e5484d',fillOpacity:.2}).addTo(blockLayer);
+    c.on('click',e=>{L.DomEvent.stopPropagation(e);
+      const d=document.createElement('div');d.className='pop';d.innerHTML='<b>Blocked spot</b><br>';
+      const x=document.createElement('button');x.textContent='Remove';x.onclick=()=>{map.closePopup();blocks.splice(i,1);saveBlocks();};
+      d.append(x);L.popup().setLatLng(e.latlng).setContent(d).openOn(map);});
+  });
+}
+function saveBlocks(){try{localStorage.setItem('blocks',JSON.stringify(blocks));}catch(e){} if(G)applyBlocks(G,blocks); drawBlocks(); makePlan(false);}
+map.on('contextmenu',e=>{blocks.push({lat:e.latlng.lat,lng:e.latlng.lng,r:60});saveBlocks();});
+
+// ---------- points ----------
+function pin(which){return L.divIcon({className:'',iconSize:[28,28],iconAnchor:[14,14],html:`<div class="pin" style="background:${which==='A'?'#12a150':'#2563eb'}">${which}</div>`});}
+function setPoint(which,ll,label){
+  pts[which]={lat:ll.lat,lng:ll.lng};
+  if(markers[which]) markers[which].setLatLng(ll);
+  else{ markers[which]=L.marker(ll,{icon:pin(which),draggable:true,zIndexOffset:1000}).addTo(map);
+    markers[which].on('dragend',e=>{const p=e.target.getLatLng();pts[which]={lat:p.lat,lng:p.lng};$('in'+which).value='Dropped pin';sel.pi=0;sel.di=0;makePlan(true);}); }
+  $('in'+which).value=label||'Dropped pin';
+  setActive(which==='A'?'B':'A');
+  sel.pi=0;sel.di=0; makePlan(true);
+}
+function setActive(w){active=w;$('inA').classList.toggle('active',w==='A');$('inB').classList.toggle('active',w==='B');}
+map.on('click',e=>{hideSug(); if(nav) return; setPoint(pts.A&&!pts.B?'B':(!pts.A?'A':active),e.latlng);});
+$('inA').onfocus=()=>setActive('A'); $('inB').onfocus=()=>setActive('B');
+$('swap').onclick=()=>{
+  const a=pts.A,b=pts.B,va=$('inA').value,vb=$('inB').value; pts.A=b;pts.B=a;$('inA').value=vb;$('inB').value=va;
+  for(const w of ['A','B']){ if(pts[w]){ if(markers[w]) markers[w].setLatLng(pts[w]); else markers[w]=L.marker(pts[w],{icon:pin(w),draggable:true}).addTo(map);} else if(markers[w]){map.removeLayer(markers[w]);markers[w]=null;} }
+  sel.pi=0;sel.di=0; makePlan(true);
+};
+
+// ---------- my location (blue dot) ----------
+let me=null, meDot=null, meAcc=null, watchId=null, firstFix=true;
+function startWatch(){
+  if(!navigator.geolocation||watchId!==null) return;
+  watchId=navigator.geolocation.watchPosition(p=>{
+    me={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy,t:Date.now()};
+    if(!meDot){ meDot=L.marker(me,{icon:L.divIcon({className:'',iconSize:[18,18],iconAnchor:[9,9],html:'<div class="me"></div>'}),zIndexOffset:2000,interactive:false}).addTo(map);
+      meAcc=L.circle(me,{radius:me.acc,color:'#2f7bff',weight:1,fillOpacity:.1,interactive:false}).addTo(map); }
+    else{ meDot.setLatLng(me); meAcc.setLatLng(me); meAcc.setRadius(me.acc); }
+    if(firstFix){firstFix=false; if(!pts.A&&!nav){map.setView(me,15);} }
+    if(nav) navTick();
+  },err=>{ if(err.code===1) $('res').textContent='Location is blocked — allow it in your browser settings to see the blue dot.'; },
+  {enableHighAccuracy:true,maximumAge:1000,timeout:20000});
+}
+$('loc').onclick=()=>{
+  startWatch();
+  if(me){ setPoint('A',L.latLng(me.lat,me.lng),'My location'); map.setView(me,16); }
+  else { $('res').textContent='Getting your location…'; const iv=setInterval(()=>{ if(me){clearInterval(iv);setPoint('A',L.latLng(me.lat,me.lng),'My location');map.setView(me,16);} },500); setTimeout(()=>clearInterval(iv),15000); }
+};
+try{ navigator.permissions&&navigator.permissions.query({name:'geolocation'}).then(r=>{ if(r.state==='granted') startWatch(); }); }catch(e){}
+
+// ---------- geocoding ----------
+function hideSug(){$('sugA').hidden=true;$('sugB').hidden=true;}
+async function search(which){
+  const q=$('in'+which).value.trim(); if(q.length<3||q==='My location'||q==='Dropped pin') return;
+  const box=$('sug'+which); box.innerHTML='<div>Searching…</div>'; box.hidden=false;
+  try{
+    const u=`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=es&viewbox=${BBOX.w},${BBOX.n},${BBOX.e},${BBOX.s}&bounded=1&q=${encodeURIComponent(q)}`;
+    const r=await (await fetch(u)).json(); box.innerHTML='';
+    if(!r.length){box.innerHTML='<div>No results in Barcelona</div>';return;}
+    for(const it of r){const d=document.createElement('div');d.textContent=it.display_name.split(',').slice(0,3).join(',');
+      d.onclick=()=>{box.hidden=true;const ll=L.latLng(+it.lat,+it.lon);setPoint(which,ll,d.textContent);map.setView(ll,Math.max(map.getZoom(),15));};box.appendChild(d);}
+  }catch(e){box.innerHTML='<div>Search failed — tap the map</div>';}
+}
+for(const w of ['A','B']) $('in'+w).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.target.blur();search(w);}});
+
+// ---------- planning ----------
+function bikeRoute(a,b,endText){
+  const s=snap(G,a.lat,a.lng), t=snap(G,b.lat,b.lng);
+  if(!s||!t) return {error:'Points are outside the Barcelona network.'};
+  const edges=astar(G,s.node,t.node);
+  if(!edges) return {error:'No connection found between these points.'};
+  if(!edges.length) return {error:'Start and end are the same spot.'};
+  const P=routePoints(G,edges);
+  return {tNode:t.node,R:summarize(G,edges),P,steps:buildSteps(P,endText),snapA:s.dist,snapB:t.dist};
+}
+const walkLeg=(from,to,label)=>({type:'walk',from,to,label,d:dist(from.lat,from.lng,to.lat,to.lng)*WALK_DETOUR});
+function forceStation(kind,st){
+  if(!pts.A||!pts.B) return;
+  const list=nearestStations(stations,kind==='pick'?pts.A.lat:pts.B.lat,kind==='pick'?pts.A.lng:pts.B.lng,stations.length);
+  const i=Math.max(0,list.findIndex(x=>x.st.id===st.id)); if(kind==='pick')sel.pi=i; else sel.di=i; makePlan(true);
+}
+function makePlan(fit){
+  routeLayer.clearLayers(); plan=null; $('start').hidden=true;
+  if(!pts.A||!pts.B){ if(!nav)$('res').textContent='Tap the map or search two places. Long-press the map to block a spot (roadworks).'; return;}
+  if(!G){$('res').textContent='Street data still loading…';return;}
+  const useB=$('useBicing').checked&&stations.length>=2;
+  let legs, info={};
+  if(!useB){
+    const r=bikeRoute(pts.A,pts.B,'You have arrived');
+    if(r.error){$('res').innerHTML=`<div class="warn">${r.error}</div>`;return;}
+    legs=[{type:'bike',from:pts.A,to:pts.B,label:'your destination',...r}];
+  }else{
+    const picks=nearestStations(stations,pts.A.lat,pts.A.lng,6), drops=nearestStations(stations,pts.B.lat,pts.B.lng,6);
+    sel.pi=Math.min(sel.pi,picks.length-1); sel.di=Math.min(sel.di,drops.length-1);
+    let pick=picks[sel.pi], drop=drops[sel.di];
+    if(pick.st.id===drop.st.id){ const alt=drops.find((d,i)=>d.st.id!==pick.st.id&&i>=sel.di); if(alt){drop=alt;} }
+    info={pick,drop,picks,drops};
+    const p={lat:pick.st.lat,lng:pick.st.lon}, d={lat:drop.st.lat,lng:drop.st.lon};
+    const r=bikeRoute(p,d,`Dock your bike at ${drop.st.name}`);
+    if(r.error){$('res').innerHTML=`<div class="warn">${r.error}</div>`;return;}
+    legs=[walkLeg(pts.A,p,pick.st.name),{type:'bike',from:p,to:d,label:drop.st.name,...r},walkLeg(d,pts.B,'your destination')];
+  }
+  plan={legs,info}; drawPlan(fit); renderCard(); $('start').hidden=false;
+}
+function drawPlan(fit){
+  routeLayer.clearLayers(); if(!plan) return; const all=[];
+  for(const lg of plan.legs){
+    if(lg.type==='walk'){ const ll=[[lg.from.lat,lg.from.lng],[lg.to.lat,lg.to.lng]]; L.polyline(ll,{color:'#2563eb',weight:4,dashArray:'2 8',lineCap:'round'}).addTo(routeLayer); all.push(...ll); continue; }
+    const segs=[]; let cur=null;
+    for(let i=0;i<lg.P.length-1;i++){ const sg=lg.P[i].seg; if(!cur||cur.seg!==sg){cur={seg:sg,pts:[[lg.P[i].lat,lg.P[i].lon]]};segs.push(cur);} cur.pts.push([lg.P[i+1].lat,lg.P[i+1].lon]); }
+    for(const sg of segs) L.polyline(sg.pts,{color:'#fff',weight:9,opacity:.9,interactive:false}).addTo(routeLayer);
+    for(const sg of segs){ L.polyline(sg.pts,sg.seg?{color:'#12a150',weight:5}:{color:'#e5484d',weight:5,dashArray:'7 8'}).addTo(routeLayer); all.push(...sg.pts); }
+  }
+  if(plan.info.pick){
+    for(const [k,st] of [['P',plan.info.pick.st],['D',plan.info.drop.st]])
+      L.marker([st.lat,st.lon],{icon:L.divIcon({className:'',iconSize:[28,28],iconAnchor:[14,14],html:`<div class="pin" style="background:#d6336c">${k}</div>`}),zIndexOffset:900}).bindTooltip(st.name).addTo(routeLayer);
+  }
+  if(fit&&all.length) map.fitBounds(L.latLngBounds(all),{padding:[40,40],paddingBottomRight:[40,Math.min(320,innerHeight*.45)]});
+}
+function renderCard(){
+  const legs=plan.legs, bike=legs.find(l=>l.type==='bike'), R=bike.R, info=plan.info;
+  const wmin=d=>Math.max(1,Math.round(d/(WALK_KMH/3.6)/60)), bmin=Math.round(R.total/(SPEED_KMH/3.6)/60);
+  const pct=R.total?Math.round(100*R.segLen/R.total):0;
+  let totalMin=bmin, h='';
+  const row=(ic,html,btn)=>`<div class="leg"><span class="ic">${ic}</span><span>${html}</span>${btn||''}</div>`;
+  if(info.pick){
+    const w1=legs[0], w2=legs[2]; totalMin+=wmin(w1.d)+wmin(w2.d);
+    h+=`<div class="big">${totalMin} min <small>· door to door</small></div>`;
+    h+=row('🚶',`Walk <b>${km(w1.d)}</b> (~${wmin(w1.d)} min) to <b>${esc(info.pick.st.name)}</b> — pick up`,`<button id="nPick">next ▸</button>`);
+    h+=row('🚲',`Ride <b>${km(R.total)}</b> (~${bmin} min) · <b style="color:var(--g)">${pct}%</b> ciclovía${R.gaps.length?` · <b style="color:var(--r)">${R.gaps.length} gap${R.gaps.length>1?'s':''}, ${km(R.gapLen)}</b>`:''}`);
+    h+=row('🅿️',`Drop at <b>${esc(info.drop.st.name)}</b>, then walk <b>${km(w2.d)}</b> (~${wmin(w2.d)} min)`,`<button id="nDrop">next ▸</button>`);
+    if(R.total<400) h+=`<div class="warn">The two stations are close — walking may be faster.</div>`;
+  }else{
+    h+=`<div class="big">${km(R.total)} <small>· ~${bmin} min</small></div>
+    <div class="bar"><i style="width:${pct}%;background:var(--g)"></i><i style="width:${100-pct}%;background:var(--r)"></i></div>
+    <div class="mut"><b style="color:var(--g)">${pct}%</b> on segregated lane · ${R.gaps.length?`<b style="color:var(--r)">${R.gaps.length} gap${R.gaps.length>1?'s':''}, ${km(R.gapLen)}</b>`:'<b>no gaps</b>'}</div>`;
+  }
+  if(blocks.length&&R.gaps.some(g=>g.len>0)&&false) h+='';
+  $('res').innerHTML=h;
+  if($('nPick')) $('nPick').onclick=()=>{sel.pi=(sel.pi+1)%info.picks.length;makePlan(true);};
+  if($('nDrop')) $('nDrop').onclick=()=>{sel.di=(sel.di+1)%info.drops.length;makePlan(true);};
+  R.gaps.forEach((sg,i)=>{
+    const d=document.createElement('div');d.className='gap';d.innerHTML=`<span>${i+1}. ${esc(sg.name)}</span><b>${km(sg.len)}</b>`;
+    d.onclick=()=>map.fitBounds(L.latLngBounds(sg.pts),{maxZoom:17,padding:[60,60]});$('res').appendChild(d);
+  });
+}
+
+// ---------- navigation ----------
+let nav=null, voice=true, wake=null, userPanned=false;
+function speak(t){ if(!voice||!window.speechSynthesis) return; try{ speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(t); u.lang='en-GB'; speechSynthesis.speak(u);}catch(e){} }
+$('snd').onclick=()=>{voice=!voice;$('snd').textContent=voice?'🔊':'🔇';};
+function showBanner(arrow,dist_,txt){ $('navArrow').textContent=arrow; $('navDist').textContent=dist_; $('navTxt').textContent=txt; }
+$('start').onclick=async()=>{
+  if(!plan) return; startWatch();
+  // replan from where you actually are, if you are near A
+  if(me&&pts.A&&dist(me.lat,me.lng,pts.A.lat,pts.A.lng)<=500&&$('inA').value!=='My location'){ pts.A={lat:me.lat,lng:me.lng}; if(markers.A)markers.A.setLatLng(pts.A); $('inA').value='My location'; makePlan(false); }
+  nav={leg:0,off:0,lastRe:0,said:{}}; userPanned=false;
+  $('panel').hidden=true; $('nav').hidden=false; $('navbar').hidden=false; $('recenter').hidden=true;
+  try{ wake=await navigator.wakeLock?.request('screen'); }catch(e){}
+  speak('Navigation started'); enterLeg(); if(me) { map.setView(me,17); navTick(); }
+};
+function endNav(msg){
+  nav=null; $('panel').hidden=false; $('nav').hidden=true; $('navbar').hidden=true;
+  try{wake&&wake.release();}catch(e){} wake=null; if(msg){ speak(msg); $('res').textContent=msg; }
+}
+$('endNav').onclick=()=>endNav();
+$('recenter').onclick=()=>{userPanned=false;$('recenter').hidden=true;if(me)map.setView(me,Math.max(map.getZoom(),16));};
+map.on('dragstart',()=>{ if(nav){userPanned=true;$('recenter').hidden=false;} });
+function enterLeg(){
+  const lg=plan.legs[nav.leg];
+  if(lg.type==='walk'){ const first=nav.leg===0; speak((first?'Walk to ':'Walk to ')+lg.label); showBanner('🚶','…','Walk to '+lg.label); }
+  else{ const hasPick=!!plan.info.pick; if(hasPick&&nav.leg===1) speak('Unlock a bike. Then follow the route.'); else speak('Follow the route.'); showBanner(lg.steps[0].arrow,'',lg.steps[0].text); }
+}
+function nextLeg(){
+  const lg=plan.legs[nav.leg];
+  if(nav.leg>=plan.legs.length-1){ endNav('You have arrived.'); return; }
+  if(lg.type==='bike'&&plan.info.pick) speak('Dock your bike now.');
+  nav.leg++; nav.off=0; nav.said={}; enterLeg();
+}
+function remaining(along){
+  let m=0,sec=0;
+  for(let i=nav.leg;i<plan.legs.length;i++){ const lg=plan.legs[i];
+    if(lg.type==='walk'){ const d=i===nav.leg&&me?dist(me.lat,me.lng,lg.to.lat,lg.to.lng)*WALK_DETOUR:lg.d; m+=d; sec+=d/(WALK_KMH/3.6); }
+    else{ const tot=lg.P[lg.P.length-1].cum, d=i===nav.leg?Math.max(0,tot-along):tot; m+=d; sec+=d/(SPEED_KMH/3.6); } }
+  $('navRem').textContent=`${km(m)} · ${Math.max(1,Math.round(sec/60))} min left`;
+}
+function navTick(){
+  if(!nav||!me||!plan) return;
+  const lg=plan.legs[nav.leg];
+  if(!userPanned) map.setView(me,Math.max(map.getZoom(),16),{animate:true});
+  if(lg.type==='walk'){
+    const d=dist(me.lat,me.lng,lg.to.lat,lg.to.lng);
+    if(d<35){ nextLeg(); return; }
+    showBanner('🚶',km(d),`Walk to ${lg.label} · head ${dirName(bearing(me.lat,me.lng,lg.to.lat,lg.to.lng))}`); remaining(0); return;
+  }
+  const pr=project(lg.P,me.lat,me.lng), total=lg.P[lg.P.length-1].cum;
+  const limit=Math.max(45,(me.acc||0)*1.3);
+  if(pr.off>limit&&(me.acc||0)<80){ nav.off++; if(nav.off>=2&&Date.now()-nav.lastRe>6000){ reroute(lg); return; } showBanner('↺','Off route','Checking…'); return; } else nav.off=0;
+  if(total-pr.along<30){ nextLeg(); return; }
+  let si=lg.steps.findIndex(s=>s.at>pr.along+6); if(si<0) si=lg.steps.length-1;
+  const st=lg.steps[si], dd=Math.max(0,st.at-pr.along);
+  showBanner(st.arrow,km(dd),st.text);
+  const k=nav.leg+':'+si;
+  if(dd<=120&&!nav.said[k+'a']){nav.said[k+'a']=1; if(si<lg.steps.length-1) speak(`In ${Math.round(dd/10)*10} metres, ${st.text}`);}
+  if(dd<=30&&!nav.said[k+'b']){nav.said[k+'b']=1; speak(st.text);}
+  remaining(pr.along);
+}
+function reroute(lg){
+  nav.lastRe=Date.now(); nav.off=0;
+  const s=snap(G,me.lat,me.lng); if(!s) return;
+  const edges=astar(G,s.node,lg.tNode);
+  if(!edges||!edges.length){ showBanner('⚠','No route','Cannot reroute from here'); return; }
+  lg.P=routePoints(G,edges); lg.R=summarize(G,edges); lg.steps=buildSteps(lg.P,lg.steps[lg.steps.length-1].text);
+  nav.said={}; showBanner('↺','Rerouting','New route found'); speak('Rerouting.'); drawPlan(false);
+}
+init(false);
+})();
+</script>
+</body>
+</html>
