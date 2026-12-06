@@ -2,7 +2,7 @@
 const fs=require('fs'),path=require('path');
 const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
 const core=html.split('/*CORE-START*/')[1].split('/*CORE-END*/')[0];
-const C=new Function(core+';return {BBOX,SPEED_KMH,dist,buildGraph,snap,astar,summarize,routePoints,buildSteps,nearestStations};')();
+const C=new Function(core+';return {LVL,BBOX,SPEED_KMH,dist,buildGraph,snap,astar,summarize,routePoints,buildSteps,nearestStations};')();
 const H={'User-Agent':'ciclovia-bcn-dev/1.0'};
 async function geo(q){
   const {BBOX:B}=C;
@@ -26,7 +26,7 @@ async function geo(q){
     const edges=C.astar(G,s.node,e.node); if(!edges||!edges.length){console.log(label,'NO ROUTE');return;}
     const R=C.summarize(G,edges),P=C.routePoints(G,edges),steps=C.buildSteps(P,'arrive');
     console.log(`\n== ${label}: ${Math.round(R.total)} m, ${Math.round(100*R.segLen/R.total)}% segregated, ${R.gaps.length} gaps (${Math.round(R.gapLen)} m), A* ${Date.now()-t} ms, ~${Math.round(R.total/(C.SPEED_KMH/3.6)/60)} min`);
-    R.gaps.forEach((g,i)=>console.log(`  gap ${i+1}: ${g.name} ${Math.round(g.len)} m`));
+    R.gaps.forEach((g,i)=>console.log(`  gap ${i+1}: ${g.name} ${Math.round(g.len)} m [${g.lvl}]`));
     steps.forEach(x=>console.log(`  ${String(Math.round(x.at)).padStart(5)} m  ${x.arrow} ${x.text}`));
   }
   route(A,B,'Direct bike A→B');

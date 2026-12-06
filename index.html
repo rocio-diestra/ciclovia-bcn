@@ -32,6 +32,9 @@ button.p{background:var(--g);border-color:var(--g);color:#fff;font-weight:600}
 .sug div{padding:9px 10px;border-bottom:1px solid var(--line);font-size:13px;cursor:pointer}
 .sug div:last-child{border:0}
 .sug b{font-weight:600}
+.stats{display:flex;gap:10px;margin:2px 0 6px}.stats>div{flex:1;min-width:0}.stats b{display:block;font-size:26px;line-height:1.1;font-weight:700}.stats small{font-size:13px;font-weight:600;color:var(--mut)}.stats span{font-size:11px;letter-spacing:.05em;color:var(--mut)}
+.warnpin{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;color:#fff;font:700 12px/1 -apple-system,system-ui,sans-serif;padding:4px 7px;border-radius:12px;border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.45);transform:translate(-50%,-100%)}
+.arr{color:#fff;font-size:13px;line-height:13px;text-align:center;text-shadow:0 0 2px #000,0 0 2px #000}
 .legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mut);margin:8px 0 0}
 .legend span{display:inline-flex;align-items:center;gap:5px}
 .legend i{display:inline-block;width:20px;height:0;border-top:4px solid}
@@ -84,7 +87,9 @@ button.p{background:var(--g);border-color:var(--g);color:#fff;font-weight:600}
   <div class="legend">
     <span><i style="border-color:#2563eb"></i>Your route</span>
     <span><i style="border-color:#12a150;opacity:.6;border-top-width:2px"></i>Ciclovías</span>
-    <span><i style="border-top-style:dashed;border-color:#e5484d"></i>Gap: no ciclovía</span>
+    <span><i style="border-top-style:dashed;border-color:#f5b301"></i>Gap · calm street</span>
+    <span><i style="border-top-style:dashed;border-color:#f97316"></i>Gap · street</span>
+    <span><i style="border-top-style:dashed;border-color:#e5484d"></i>Gap · busy road</span>
     <span><i class="dot2" style="background:#d6336c"></i>Bicing station</span>
     <span><i style="border-top-style:dotted;border-color:#555"></i>Walk</span>
   </div>
@@ -118,6 +123,9 @@ const KEEP_TAGS = ['highway','name','oneway','oneway:bicycle','junction','bicycl
   'zone:maxspeed','zone:traffic','cycleway','cycleway:left','cycleway:right','cycleway:both',
   'cycleway:left:oneway','cycleway:right:oneway','cycleway:both:oneway','segregated'];
 
+// How calm is a gap street? calm = pacified/30 km/h/living street/path, street = ordinary street, busy = tertiary and up.
+const LVL={calm:{label:'Calm street',say:'calm street',color:'#f5b301'},street:{label:'Regular street',say:'regular street',color:'#f97316'},busy:{label:'Busy road',say:'busy road',color:'#e5484d'},seg:{label:'Ciclovía',say:'ciclovía',color:'#2563eb'}};
+const gapLevel=m=>m<=5?'calm':m<=8?'street':'busy';
 function classify(t){
   const hw = t.highway;
   if (t.access==='no' || t.access==='private' || t.bicycle==='no' || t.bicycle==='dismount') return null;
@@ -160,7 +168,7 @@ function buildGraph(elements){
   for (const w of elements){
     const t=w.t, c=classify(t); if(!c) continue;
     const wi = ways.length;
-    ways.push({name:t.name||'', hw:t.highway, seg:c.seg, g:w.g});
+    ways.push({name:t.name||'', hw:t.highway, seg:c.seg, lvl:c.seg?'seg':gapLevel(c.mult), g:w.g});
     const [fwd,bwd]=directions(t,c.seg);
     let prev=-1;
     for (let k=0;k<w.n.length;k++){
@@ -232,14 +240,23 @@ function astar(G,s,t){
 function summarize(G,edges){
   const segs=[]; let cur=null;
   for(const e of edges){
-    const seg=G.eS[e]===1;
-    if(!cur||cur.seg!==seg){cur={seg,len:0,pts:[[G.lat[G.eF[e]],G.lon[G.eF[e]]]],names:{}};segs.push(cur);}
+    const lvl=G.ways[G.eW[e]].lvl, seg=lvl==='seg';
+    if(!cur||cur.lvl!==lvl){cur={seg,lvl,len:0,pts:[[G.lat[G.eF[e]],G.lon[G.eF[e]]]],names:{}};segs.push(cur);}
     cur.len+=G.eL[e]; cur.pts.push([G.lat[G.eT[e]],G.lon[G.eT[e]]]);
     const w=G.ways[G.eW[e]], nm=w.name||(w.hw==='path'?'path':'unnamed street'); cur.names[nm]=(cur.names[nm]||0)+G.eL[e];
   }
   let total=0,segLen=0; for(const s of segs){total+=s.len; if(s.seg)segLen+=s.len;}
   for(const s of segs){ s.name=Object.entries(s.names).sort((a,b)=>b[1]-a[1])[0]?.[0]||''; }
-  const gaps=segs.filter(s=>!s.seg && s.len>=1);
+  // merge consecutive non-ciclovía pieces into one gap, rated by its worst street
+  const RANK={calm:0,street:1,busy:2}, gaps=[]; let gcur=null;
+  for(const sg of segs){
+    if(sg.seg){gcur=null;continue;}
+    if(!gcur){gcur={seg:false,lvl:sg.lvl,len:0,pts:[],names:{}};gaps.push(gcur);}
+    gcur.len+=sg.len; gcur.pts.push(...sg.pts); if(RANK[sg.lvl]>RANK[gcur.lvl])gcur.lvl=sg.lvl;
+    for(const [k,v] of Object.entries(sg.names)) gcur.names[k]=(gcur.names[k]||0)+v;
+  }
+  for(const g of gaps) g.name=Object.entries(g.names).sort((a,b)=>b[1]-a[1])[0]?.[0]||'';
+  gaps.splice(0,gaps.length,...gaps.filter(g=>g.len>=1));
   return {segs,total,segLen,gapLen:total-segLen,gaps};
 }
 
@@ -250,9 +267,9 @@ function routePoints(G,edges){
   const P=[]; let cum=0;
   for(let i=0;i<edges.length;i++){
     const e=edges[i], nx=edges[i+1];
-    if(i===0) P.push({lat:G.lat[G.eF[e]],lon:G.lon[G.eF[e]],cum:0,seg:G.eS[e]===1,name:wayName(G,e)});
+    if(i===0) P.push({lat:G.lat[G.eF[e]],lon:G.lon[G.eF[e]],cum:0,seg:G.eS[e]===1,lvl:G.ways[G.eW[e]].lvl,name:wayName(G,e)});
     cum+=G.eL[e];
-    P.push({lat:G.lat[G.eT[e]],lon:G.lon[G.eT[e]],cum,seg:G.eS[nx!==undefined?nx:e]===1,name:wayName(G,nx!==undefined?nx:e)});
+    P.push({lat:G.lat[G.eT[e]],lon:G.lon[G.eT[e]],cum,seg:G.eS[nx!==undefined?nx:e]===1,lvl:G.ways[G.eW[nx!==undefined?nx:e]].lvl,name:wayName(G,nx!==undefined?nx:e)});
   }
   return P;
 }
@@ -276,7 +293,7 @@ function buildSteps(P,endText){
     if(mag>=40){ text=(mag>=135?'Sharp ':mag>=70?'Turn ':'Bear ')+side+' onto '+outName; arrow=mag>=135?(delta>0?'↪':'↩'):mag>=70?(delta>0?'→':'←'):(delta>0?'↗':'↖'); }
     if(segChange){
       if(P[i].seg){ if(!text) text='Rejoin the ciclovía'; else if(!/ciclovía/.test(text)) text+=' · rejoin the ciclovía'; }
-      else{ let j=i; while(j<n-1&&!P[j].seg)j++; text=(text?text+' · ':'')+`leave the ciclovía: ${Math.round(P[j].cum-P[i].cum)} m on ${P[i].name}`; arrow=arrow==='⬆'?'⚠':arrow; }
+      else{ let j=i; while(j<n-1&&!P[j].seg)j++; text=(text?text+' · ':'')+`leave the ciclovía: ${Math.round(P[j].cum-P[i].cum)} m on ${P[i].name} (${LVL[P[i].lvl].say})`; arrow=arrow==='⬆'?'⚠':arrow; }
     }
     const st={at:P[i].cum,lat:P[i].lat,lon:P[i].lon,arrow,text};
     if(close){ steps[steps.length-1]=st; } else steps.push(st);
@@ -493,9 +510,27 @@ function pick(which,it){
   $('sug'+which).hidden=true; const ll=L.latLng(it.lat,it.lng);
   setPoint(which,ll,it.main); $('in'+which).blur(); map.setView(ll,Math.max(map.getZoom(),16));
 }
+function showItems(which,items){
+  const box=$('sug'+which); sugItems[which]=items; box.innerHTML='';
+  if(!items.length){box.innerHTML='<div>No results in Barcelona — try the street name, or tap the map</div>';box.hidden=false;return;}
+  for(const it of items){const d=document.createElement('div');
+    d.innerHTML='<b>'+esc(it.main)+'</b>'+(it.sub?'<br><span class="mut">'+esc(it.sub)+'</span>':'');
+    d.onpointerdown=e=>{e.preventDefault();pick(which,it);}; box.appendChild(d);}
+  box.hidden=false;
+}
+// Paste a place from Google Maps / Apple Maps (full link) or "41.40, 2.15" to use it directly.
+function coordsFromText(t){
+  const pats=[/@(-?\d{1,3}\.\d+),(-?\d{1,3}\.\d+)/,/!3d(-?\d{1,3}\.\d+)!4d(-?\d{1,3}\.\d+)/,/[?&](?:ll|sll|q|center|coordinate|query)=(-?\d{1,3}\.\d+)(?:,|%2C)\s*(-?\d{1,3}\.\d+)/i,/^\s*(-?\d{1,3}\.\d+)\s*[, ]\s*(-?\d{1,3}\.\d+)\s*$/];
+  for(const re of pats){ const m=t.match(re); if(m){ const la=+m[1], lo=+m[2]; if(la>=BBOX.s&&la<=BBOX.n&&lo>=BBOX.w&&lo<=BBOX.e) return {lat:la,lng:lo}; } }
+  return null;
+}
 async function suggest(which){
   const q=$('in'+which).value.trim(), box=$('sug'+which); const my=++sugSeq;
   if(q.length<2||q==='My location'||q==='Dropped pin'){box.hidden=true;return;}
+  const direct=coordsFromText(q);
+  if(direct){ showItems(which,[{main:'Use this location',sub:direct.lat.toFixed(5)+', '+direct.lng.toFixed(5),...direct}]); return; }
+  if(/^https?:\/\//i.test(q)){
+    box.innerHTML='<div>'+(/goo\.gl|maps\.app/i.test(q)?'Short Google links can\'t be opened from here. Open the place in Google Maps, tap and hold the pin to see its coordinates, and paste those (e.g. 41.40, 2.15) — or paste the full link from a desktop browser.':'I couldn\'t find coordinates in that link.')+'</div>'; box.hidden=false; return; }
   try{
     const c=map.getCenter(); let items;
     const key=window.CFG&&CFG.MAPTILER_KEY;
@@ -510,12 +545,7 @@ async function suggest(which){
     if(my!==sugSeq) return; // a newer keystroke superseded this one
     items=(j.features||[]).map(f=>({...label(f.properties),lat:f.geometry.coordinates[1],lng:f.geometry.coordinates[0]}));
     }
-    sugItems[which]=items; box.innerHTML='';
-    if(!items.length){box.innerHTML='<div>No results in Barcelona — try the street name, or tap the map</div>';box.hidden=false;return;}
-    for(const it of items){const d=document.createElement('div');
-      d.innerHTML='<b>'+esc(it.main)+'</b>'+(it.sub?'<br><span class="mut">'+esc(it.sub)+'</span>':'');
-      d.onpointerdown=e=>{e.preventDefault();pick(which,it);}; box.appendChild(d);}
-    box.hidden=false;
+    showItems(which,items);
   }catch(e){ if(my===sugSeq){box.innerHTML='<div>Search unavailable — tap the map instead</div>';box.hidden=false;} }
 }
 for(const w of ['A','B']){
@@ -568,9 +598,18 @@ function drawPlan(fit){
   for(const lg of plan.legs){
     if(lg.type==='walk'){ const ll=[[lg.from.lat,lg.from.lng],[lg.to.lat,lg.to.lng]]; L.polyline(ll,{color:'#555',weight:4,dashArray:'2 8',lineCap:'round'}).addTo(routeLayer); all.push(...ll); continue; }
     const segs=[]; let cur=null;
-    for(let i=0;i<lg.P.length-1;i++){ const sg=lg.P[i].seg; if(!cur||cur.seg!==sg){cur={seg:sg,pts:[[lg.P[i].lat,lg.P[i].lon]]};segs.push(cur);} cur.pts.push([lg.P[i+1].lat,lg.P[i+1].lon]); }
-    for(const sg of segs) L.polyline(sg.pts,{color:'#fff',weight:9,opacity:.9,interactive:false}).addTo(routeLayer);
-    for(const sg of segs){ L.polyline(sg.pts,sg.seg?{color:'#2563eb',weight:6}:{color:'#e5484d',weight:6,dashArray:'7 8'}).addTo(routeLayer); all.push(...sg.pts); }
+    for(let i=0;i<lg.P.length-1;i++){ const lv=lg.P[i].lvl; if(!cur||cur.lvl!==lv){cur={lvl:lv,seg:lv==='seg',pts:[[lg.P[i].lat,lg.P[i].lon]]};segs.push(cur);} cur.pts.push([lg.P[i+1].lat,lg.P[i+1].lon]); }
+    for(const sg of segs) L.polyline(sg.pts,{color:'#0b1b3a',weight:10,opacity:.85,interactive:false}).addTo(routeLayer);
+    for(const sg of segs){ L.polyline(sg.pts,sg.seg?{color:LVL.seg.color,weight:6}:{color:LVL[sg.lvl].color,weight:6,dashArray:'8 7'}).addTo(routeLayer); all.push(...sg.pts); }
+    // direction arrows every ~150 m
+    const P=lg.P, tot=P[P.length-1].cum; let k=0;
+    for(let d=75;d<tot-40;d+=150){ while(k<P.length-2&&P[k+1].cum<d)k++;
+      const a=P[k],b=P[k+1],t=b.cum>a.cum?(d-a.cum)/(b.cum-a.cum):0, la=a.lat+(b.lat-a.lat)*t, lo=a.lon+(b.lon-a.lon)*t;
+      L.marker([la,lo],{icon:L.divIcon({className:'',iconSize:[14,14],iconAnchor:[7,7],html:`<div class="arr" style="transform:rotate(${bearing(a.lat,a.lon,b.lat,b.lon).toFixed(0)}deg)">▲</div>`}),interactive:false,keyboard:false}).addTo(routeLayer); }
+    // warning pill at the start of each gap, so you can prepare for it
+    for(const g of lg.R.gaps){ if(g.len<15) continue; const L0=LVL[g.lvl];
+      L.marker(g.pts[0],{icon:L.divIcon({className:'',iconSize:[0,0],html:`<div class="warnpin" style="background:${L0.color}">⚠ ${Math.round(g.len)} m</div>`}),zIndexOffset:800})
+        .bindTooltip(L0.label+' · '+g.name).addTo(routeLayer); }
   }
   if(plan.info.pick){
     for(const [k,st] of [['P',plan.info.pick.st],['D',plan.info.drop.st]])
@@ -583,25 +622,25 @@ function renderCard(){
   const wmin=d=>Math.max(1,Math.round(d/(WALK_KMH/3.6)/60)), bmin=Math.round(R.total/(SPEED_KMH/3.6)/60);
   const pct=R.total?Math.round(100*R.segLen/R.total):0;
   let totalMin=bmin, h='';
+  const bar='<div class="bar">'+R.segs.map(sg=>`<i style="width:${(100*sg.len/R.total).toFixed(2)}%;background:${LVL[sg.lvl].color}"></i>`).join('')+'</div>';
+  const stats=tm=>`<div class="stats"><div><b style="color:var(--g)">${pct}<small>%</small></b><span>CICLOVÍA</span></div><div><b>${tm}<small> min</small></b><span>${info.pick?'DOOR TO DOOR':'RIDE TIME'}</span></div><div><b>${km(R.total)}</b><span>RIDE</span></div></div>`;
   const row=(ic,html,btn)=>`<div class="leg"><span class="ic">${ic}</span><span>${html}</span>${btn||''}</div>`;
   if(info.pick){
     const w1=legs[0], w2=legs[2]; totalMin+=wmin(w1.d)+wmin(w2.d);
-    h+=`<div class="big">${totalMin} min <small>· door to door</small></div>`;
+    h+=stats(totalMin)+bar;
     h+=row('🚶',`Walk <b>${km(w1.d)}</b> (~${wmin(w1.d)} min) to <b>${esc(info.pick.st.name)}</b> — pick up`,`<button id="nPick">next ▸</button>`);
-    h+=row('🚲',`Ride <b>${km(R.total)}</b> (~${bmin} min) · <b style="color:var(--g)">${pct}%</b> ciclovía${R.gaps.length?` · <b style="color:var(--r)">${R.gaps.length} gap${R.gaps.length>1?'s':''}, ${km(R.gapLen)}</b>`:''}`);
+    h+=row('🚲',`Ride <b>${km(R.total)}</b> (~${bmin} min)${R.gaps.length?` · <b>${R.gaps.length} gap${R.gaps.length>1?'s':''}, ${km(R.gapLen)}</b> without ciclovía`:' · no gaps'}`);
     h+=row('🅿️',`Drop at <b>${esc(info.drop.st.name)}</b>, then walk <b>${km(w2.d)}</b> (~${wmin(w2.d)} min)`,`<button id="nDrop">next ▸</button>`);
     if(R.total<400) h+=`<div class="warn">The two stations are close — walking may be faster.</div>`;
   }else{
-    h+=`<div class="big">${km(R.total)} <small>· ~${bmin} min</small></div>
-    <div class="bar"><i style="width:${pct}%;background:var(--g)"></i><i style="width:${100-pct}%;background:var(--r)"></i></div>
-    <div class="mut"><b style="color:var(--g)">${pct}%</b> on segregated lane · ${R.gaps.length?`<b style="color:var(--r)">${R.gaps.length} gap${R.gaps.length>1?'s':''}, ${km(R.gapLen)}</b>`:'<b>no gaps</b>'}</div>`;
+    h+=stats(bmin)+bar+(R.gaps.length?'':'<div class="mut"><b>No gaps — ciclovía all the way</b></div>');
   }
   if(blocks.length&&R.gaps.some(g=>g.len>0)&&false) h+='';
   $('res').innerHTML=h;
   if($('nPick')) $('nPick').onclick=()=>{sel.pi=(sel.pi+1)%info.picks.length;makePlan(true);};
   if($('nDrop')) $('nDrop').onclick=()=>{sel.di=(sel.di+1)%info.drops.length;makePlan(true);};
   R.gaps.forEach((sg,i)=>{
-    const d=document.createElement('div');d.className='gap';d.innerHTML=`<span>${i+1}. ${esc(sg.name)}</span><b>${km(sg.len)}</b>`;
+    const d=document.createElement('div');d.className='gap';d.style.borderLeftColor=LVL[sg.lvl].color;d.innerHTML=`<span>${i+1}. ${esc(sg.name)}<br><span class="mut">${LVL[sg.lvl].label}</span></span><b>${km(sg.len)}</b>`;
     d.onclick=()=>map.fitBounds(L.latLngBounds(sg.pts),{maxZoom:17,padding:[60,60]});$('res').appendChild(d);
   });
 }
