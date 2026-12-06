@@ -29,6 +29,11 @@ button.p{background:var(--g);border-color:var(--g);color:#fff;font-weight:600}
 .sug{position:absolute;left:34px;right:0;top:100%;z-index:5;background:var(--bg);border:1px solid var(--line);border-radius:10px;overflow:hidden;box-shadow:0 6px 18px rgba(0,0,0,.2)}
 .sug div{padding:9px 10px;border-bottom:1px solid var(--line);font-size:13px;cursor:pointer}
 .sug div:last-child{border:0}
+.sug b{font-weight:600}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mut);margin:8px 0 0}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{display:inline-block;width:20px;height:0;border-top:4px solid}
+.legend i.dot2{width:10px;height:10px;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #aaa}
 #res{margin-top:4px}
 .big{font-size:22px;font-weight:700}
 .big small{font-size:14px;font-weight:500;color:var(--mut)}
@@ -73,8 +78,16 @@ button.p{background:var(--g);border-color:var(--g);color:#fff;font-weight:600}
   <div class="tools" style="margin:0 0 6px"><label><input type="checkbox" id="useBicing" checked> Use Bicing (pick-up and drop-off stations)</label></div>
   <div id="res" class="mut">Tap the map or search two places. Long-press the map to block a spot (roadworks).</div>
   <button id="start" class="p" style="width:100%;margin-top:8px" hidden>▶ Start navigation</button>
+  <div class="legend">
+    <span><i style="border-color:#2563eb"></i>Your route</span>
+    <span><i style="border-color:#12a150;opacity:.6;border-top-width:2px"></i>Ciclovías</span>
+    <span><i style="border-top-style:dashed;border-color:#e5484d"></i>Gap: no ciclovía</span>
+    <span><i class="dot2" style="background:#d6336c"></i>Bicing station</span>
+    <span><i style="border-top-style:dotted;border-color:#555"></i>Walk</span>
+  </div>
   <div class="tools">
-    <label><input type="checkbox" id="showNet" checked> Show ciclovías</label>
+    <label><input type="checkbox" id="showNet" checked> Ciclovías</label>
+    <label><input type="checkbox" id="showSt" checked> Bicing stations</label>
     <span class="mut" id="age"></span>
     <button id="refresh" title="Re-download street data">↻ Data</button>
   </div>
@@ -295,8 +308,7 @@ const $=id=>document.getElementById(id);
 const WALK_KMH=4.8, WALK_DETOUR=1.25;
 const map=L.map('map',{zoomControl:false,preferCanvas:true}).fitBounds([[BBOX.s+.03,BBOX.w+.04],[BBOX.n-.03,BBOX.e-.04]]);
 L.control.zoom({position:'topright'}).addTo(map);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',{maxZoom:19,
-  attribution:'© OpenStreetMap contributors © CARTO'}).addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
 const canvas=L.canvas({padding:.5});
 const netLayer=L.layerGroup().addTo(map), stLayer=L.layerGroup().addTo(map), blockLayer=L.layerGroup().addTo(map), routeLayer=L.layerGroup().addTo(map);
 let G=null, rec=null, stations=[];
@@ -399,6 +411,7 @@ async function init(force){
 }
 $('retry').onclick=()=>init(true);
 $('refresh').onclick=()=>init(true);
+$('showSt').onchange=e=>{e.target.checked?map.addLayer(stLayer):map.removeLayer(stLayer);};
 $('showNet').onchange=e=>{e.target.checked?map.addLayer(netLayer):map.removeLayer(netLayer);};
 $('useBicing').onchange=()=>{sel.pi=0;sel.di=0;makePlan(true);};
 
@@ -459,18 +472,39 @@ try{ navigator.permissions&&navigator.permissions.query({name:'geolocation'}).th
 
 // ---------- geocoding ----------
 function hideSug(){$('sugA').hidden=true;$('sugB').hidden=true;}
-async function search(which){
-  const q=$('in'+which).value.trim(); if(q.length<3||q==='My location'||q==='Dropped pin') return;
-  const box=$('sug'+which); box.innerHTML='<div>Searching…</div>'; box.hidden=false;
-  try{
-    const u=`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=es&viewbox=${BBOX.w},${BBOX.n},${BBOX.e},${BBOX.s}&bounded=1&q=${encodeURIComponent(q)}`;
-    const r=await (await fetch(u)).json(); box.innerHTML='';
-    if(!r.length){box.innerHTML='<div>No results in Barcelona</div>';return;}
-    for(const it of r){const d=document.createElement('div');d.textContent=it.display_name.split(',').slice(0,3).join(',');
-      d.onclick=()=>{box.hidden=true;const ll=L.latLng(+it.lat,+it.lon);setPoint(which,ll,d.textContent);map.setView(ll,Math.max(map.getZoom(),15));};box.appendChild(d);}
-  }catch(e){box.innerHTML='<div>Search failed — tap the map</div>';}
+let sugTimer=null, sugSeq=0, sugItems={A:[],B:[]};
+function label(p){
+  const street=p.street||'', num=p.housenumber||'';
+  const main=p.name&&p.name!==street?p.name:(street?(street+(num?' '+num:'')):(p.city||p.district||'Place'));
+  const sub=[p.name&&street&&p.name!==street?(street+(num?' '+num:'')):'',p.district||p.locality||'',p.postcode||''].filter(Boolean).join(' · ');
+  return {main,sub};
 }
-for(const w of ['A','B']) $('in'+w).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.target.blur();search(w);}});
+function pick(which,it){
+  $('sug'+which).hidden=true; const ll=L.latLng(it.lat,it.lng);
+  setPoint(which,ll,it.main); $('in'+which).blur(); map.setView(ll,Math.max(map.getZoom(),16));
+}
+async function suggest(which){
+  const q=$('in'+which).value.trim(), box=$('sug'+which); const my=++sugSeq;
+  if(q.length<2||q==='My location'||q==='Dropped pin'){box.hidden=true;return;}
+  try{
+    const c=map.getCenter();
+    const u=`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&lang=en&lat=${c.lat.toFixed(4)}&lon=${c.lng.toFixed(4)}&bbox=${BBOX.w},${BBOX.s},${BBOX.e},${BBOX.n}`;
+    const r=await withTimeout(fetch(u),8000); const j=await r.json();
+    if(my!==sugSeq) return; // a newer keystroke superseded this one
+    const items=(j.features||[]).map(f=>({...label(f.properties),lat:f.geometry.coordinates[1],lng:f.geometry.coordinates[0]}));
+    sugItems[which]=items; box.innerHTML='';
+    if(!items.length){box.innerHTML='<div>No results in Barcelona — try the street name, or tap the map</div>';box.hidden=false;return;}
+    for(const it of items){const d=document.createElement('div');
+      d.innerHTML='<b>'+esc(it.main)+'</b>'+(it.sub?'<br><span class="mut">'+esc(it.sub)+'</span>':'');
+      d.onpointerdown=e=>{e.preventDefault();pick(which,it);}; box.appendChild(d);}
+    box.hidden=false;
+  }catch(e){ if(my===sugSeq){box.innerHTML='<div>Search unavailable — tap the map instead</div>';box.hidden=false;} }
+}
+for(const w of ['A','B']){
+  $('in'+w).addEventListener('input',()=>{clearTimeout(sugTimer);sugTimer=setTimeout(()=>suggest(w),250);});
+  $('in'+w).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault(); const it=sugItems[w][0]; if(it&&!$('sug'+w).hidden) pick(w,it); else suggest(w);}});
+  $('in'+w).addEventListener('blur',()=>setTimeout(()=>{$('sug'+w).hidden=true;},200));
+}
 
 // ---------- planning ----------
 function bikeRoute(a,b,endText){
@@ -514,11 +548,11 @@ function makePlan(fit){
 function drawPlan(fit){
   routeLayer.clearLayers(); if(!plan) return; const all=[];
   for(const lg of plan.legs){
-    if(lg.type==='walk'){ const ll=[[lg.from.lat,lg.from.lng],[lg.to.lat,lg.to.lng]]; L.polyline(ll,{color:'#2563eb',weight:4,dashArray:'2 8',lineCap:'round'}).addTo(routeLayer); all.push(...ll); continue; }
+    if(lg.type==='walk'){ const ll=[[lg.from.lat,lg.from.lng],[lg.to.lat,lg.to.lng]]; L.polyline(ll,{color:'#555',weight:4,dashArray:'2 8',lineCap:'round'}).addTo(routeLayer); all.push(...ll); continue; }
     const segs=[]; let cur=null;
     for(let i=0;i<lg.P.length-1;i++){ const sg=lg.P[i].seg; if(!cur||cur.seg!==sg){cur={seg:sg,pts:[[lg.P[i].lat,lg.P[i].lon]]};segs.push(cur);} cur.pts.push([lg.P[i+1].lat,lg.P[i+1].lon]); }
     for(const sg of segs) L.polyline(sg.pts,{color:'#fff',weight:9,opacity:.9,interactive:false}).addTo(routeLayer);
-    for(const sg of segs){ L.polyline(sg.pts,sg.seg?{color:'#12a150',weight:5}:{color:'#e5484d',weight:5,dashArray:'7 8'}).addTo(routeLayer); all.push(...sg.pts); }
+    for(const sg of segs){ L.polyline(sg.pts,sg.seg?{color:'#2563eb',weight:6}:{color:'#e5484d',weight:6,dashArray:'7 8'}).addTo(routeLayer); all.push(...sg.pts); }
   }
   if(plan.info.pick){
     for(const [k,st] of [['P',plan.info.pick.st],['D',plan.info.drop.st]])
