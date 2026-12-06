@@ -81,6 +81,8 @@ button.p{background:var(--g);border-color:var(--g);color:#fff;font-weight:600}
 <div id="panel">
   <div class="row"><span class="dot" style="background:var(--g)">A</span><input id="inA" placeholder="From — tap map, search or use location" autocomplete="off"><button id="loc" title="My location">◎</button><div class="sug" id="sugA" hidden></div></div>
   <div class="row"><span class="dot" style="background:#2563eb">B</span><input id="inB" placeholder="To" autocomplete="off"><button id="swap" title="Swap">⇅</button><div class="sug" id="sugB" hidden></div></div>
+  <div class="row"><span class="dot" style="background:#6b7280">🔗</span><input id="paste" placeholder="Paste a Google Maps link" autocomplete="off" autocapitalize="off"><button id="pasteBtn" title="Paste from clipboard">Paste</button></div>
+  <div id="pasteMsg" class="mut" style="margin:-4px 0 6px"></div>
   <div class="tools" style="margin:0 0 6px"><label><input type="checkbox" id="useBicing" checked> Use Bicing (pick-up and drop-off stations)</label></div>
   <div id="res" class="mut">Tap the map or search two places. Long-press the map to block a spot (roadworks).</div>
   <button id="start" class="p" style="width:100%;margin-top:8px" hidden>▶ Start navigation</button>
@@ -524,35 +526,95 @@ function coordsFromText(t){
   for(const re of pats){ const m=t.match(re); if(m){ const la=+m[1], lo=+m[2]; if(la>=BBOX.s&&la<=BBOX.n&&lo>=BBOX.w&&lo<=BBOX.e) return {lat:la,lng:lo}; } }
   return null;
 }
+async function lookup(q){
+  const c=map.getCenter(); let items=null;
+  const key=window.CFG&&CFG.MAPTILER_KEY;
+  if(key) try{
+    const u=`https://api.maptiler.com/geocoding/${encodeURIComponent(q)}.json?key=${key}&limit=6&language=en,es,ca&autocomplete=true&proximity=${c.lng.toFixed(4)},${c.lat.toFixed(4)}&bbox=${BBOX.w},${BBOX.s},${BBOX.e},${BBOX.n}`;
+    const r=await withTimeout(fetch(u),8000); const j=await r.json();
+    items=(j.features||[]).map(f=>{const main=(f.text||f.place_name)+(f.address?' '+f.address:''); const sub=(f.place_name||'').split(',').slice(1,3).join(',').trim(); return {main,sub,lat:f.center[1],lng:f.center[0]};});
+  }catch(e){ items=null; } // bad key or offline: fall back to Photon
+  if(!items||!items.length){
+    const u=`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&lang=en&lat=${c.lat.toFixed(4)}&lon=${c.lng.toFixed(4)}&bbox=${BBOX.w},${BBOX.s},${BBOX.e},${BBOX.n}`;
+    const r=await withTimeout(fetch(u),8000); const j=await r.json();
+    items=(j.features||[]).map(f=>({...label(f.properties),lat:f.geometry.coordinates[1],lng:f.geometry.coordinates[0]}));
+  }
+  return items;
+}
 async function suggest(which){
   const q=$('in'+which).value.trim(), box=$('sug'+which); const my=++sugSeq;
   if(q.length<2||q==='My location'||q==='Dropped pin'){box.hidden=true;return;}
   const direct=coordsFromText(q);
   if(direct){ showItems(which,[{main:'Use this location',sub:direct.lat.toFixed(5)+', '+direct.lng.toFixed(5),...direct}]); return; }
-  if(/^https?:\/\//i.test(q)){
-    box.innerHTML='<div>'+(/goo\.gl|maps\.app/i.test(q)?'Short Google links can\'t be opened from here. Open the place in Google Maps, tap and hold the pin to see its coordinates, and paste those (e.g. 41.40, 2.15) — or paste the full link from a desktop browser.':'I couldn\'t find coordinates in that link.')+'</div>'; box.hidden=false; return; }
-  try{
-    const c=map.getCenter(); let items;
-    const key=window.CFG&&CFG.MAPTILER_KEY;
-    if(key) try{
-      const u=`https://api.maptiler.com/geocoding/${encodeURIComponent(q)}.json?key=${key}&limit=6&language=en,es,ca&autocomplete=true&proximity=${c.lng.toFixed(4)},${c.lat.toFixed(4)}&bbox=${BBOX.w},${BBOX.s},${BBOX.e},${BBOX.n}`;
-      const r=await withTimeout(fetch(u),8000); const j=await r.json(); if(my!==sugSeq) return;
-      items=(j.features||[]).map(f=>{const main=(f.text||f.place_name)+(f.address?' '+f.address:''); const sub=(f.place_name||'').split(',').slice(1,3).join(',').trim(); return {main,sub,lat:f.center[1],lng:f.center[0]};});
-    }catch(e){ items=null; } // bad key or offline: fall back to Photon
-    if(!items||!items.length){
-    const u=`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&lang=en&lat=${c.lat.toFixed(4)}&lon=${c.lng.toFixed(4)}&bbox=${BBOX.w},${BBOX.s},${BBOX.e},${BBOX.n}`;
-    const r=await withTimeout(fetch(u),8000); const j=await r.json();
-    if(my!==sugSeq) return; // a newer keystroke superseded this one
-    items=(j.features||[]).map(f=>({...label(f.properties),lat:f.geometry.coordinates[1],lng:f.geometry.coordinates[0]}));
-    }
-    showItems(which,items);
-  }catch(e){ if(my===sugSeq){box.innerHTML='<div>Search unavailable — tap the map instead</div>';box.hidden=false;} }
+  if(/^https?:\/\//i.test(q)){ box.innerHTML='<div>That looks like a link — paste it in the "Paste a Google Maps link" box below instead.</div>'; box.hidden=false; return; }
+  try{ const items=await lookup(q); if(my!==sugSeq) return; showItems(which,items); }
+  catch(e){ if(my===sugSeq){box.innerHTML='<div>Search unavailable — tap the map instead</div>';box.hidden=false;} }
 }
 for(const w of ['A','B']){
   $('in'+w).addEventListener('input',()=>{clearTimeout(sugTimer);sugTimer=setTimeout(()=>suggest(w),250);});
   $('in'+w).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault(); const it=sugItems[w][0]; if(it&&!$('sug'+w).hidden) pick(w,it); else suggest(w);}});
   $('in'+w).addEventListener('blur',()=>setTimeout(()=>{$('sug'+w).hidden=true;},200));
 }
+
+// ---------- paste a Google Maps link ----------
+const isShort=u=>/^https?:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/)/i.test(u);
+const dec=t=>{try{return decodeURIComponent(t.replace(/\+/g,' '));}catch(e){return t;}};
+function parseGoogleLink(url){
+  // returns {pts:[{lat,lng}|{text}|{here:true}]} - first = origin, last = destination (a place link has a single point)
+  const cs=t=>{const m=t.match(/^\s*(-?\d{1,3}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*$/);return m?{lat:+m[1],lng:+m[2]}:null;};
+  const here=t=>/^(your location|ubicaci[oó]n|mi ubicaci|tu ubicaci|my location|current location)/i.test(t.trim());
+  const one=t=>{t=t.trim(); if(!t||here(t)) return {here:true}; return cs(t)||{text:t};};
+  let u; try{u=new URL(url);}catch(e){return null;}
+  const q=u.searchParams, path=u.pathname;
+  if(q.get('destination')) return {pts:[q.get('origin')?one(q.get('origin')):{here:true},one(q.get('destination'))]};
+  const mDir=path.match(/\/maps\/dir\/(.*)$/);
+  if(mDir){
+    let rest=mDir[1]; const cut=rest.search(/\/(@|data=)/); if(cut>=0) rest=rest.slice(0,cut);
+    const segs=rest.split('/').filter((x,i)=>x!==''||i>0).map(dec);
+    const named=segs.filter(x=>x.trim()!=='');
+    const data=[...url.matchAll(/!1d(-?\d{1,3}\.\d+)!2d(-?\d{1,3}\.\d+)/g)].map(m=>({lat:+m[2],lng:+m[1]}));
+    const pts=named.map(one);
+    // exact waypoint coordinates embedded in the link are better than names
+    if(data.length>=pts.length&&pts.length>=2){ for(let i=0;i<pts.length;i++){ if(!pts[i].here) pts[i]=data[i]; } }
+    if(pts.length===1) return {pts:[{here:true},pts[0]]}; // /dir//Destination: start is your location
+    return pts.length?{pts}:null;
+  }
+  const mPlace=path.match(/\/maps\/place\/([^/]+)/);
+  if(mPlace||q.get('q')||q.get('query')){
+    const name=dec(mPlace?mPlace[1]:(q.get('q')||q.get('query')));
+    const at=url.match(/@(-?\d{1,3}\.\d+),(-?\d{1,3}\.\d+)/), d3=url.match(/!3d(-?\d{1,3}\.\d+)!4d(-?\d{1,3}\.\d+)/);
+    const c=cs(name)||(d3?{lat:+d3[1],lng:+d3[2]}:at?{lat:+at[1],lng:+at[2]}:null);
+    return {pts:[c?{...c,text:name}:{text:name}],place:true};
+  }
+  return null;
+}
+async function resolvePoint(p){
+  if(p.here) return me?{lat:me.lat,lng:me.lng,main:'My location'}:null;
+  if(p.lat!==undefined) return {lat:p.lat,lng:p.lng,main:p.text&&!/^-?\d/.test(p.text)?p.text:'Pasted location'};
+  const items=await lookup(p.text); return items&&items[0]?{...items[0]}:null;
+}
+async function importLink(raw){
+  const st=$('pasteMsg'); const m=(raw||'').match(/https?:\/\/\S+/); st.textContent='';
+  if(!m){ st.textContent='No link found in what you pasted.'; return; }
+  let url=m[0]; st.textContent='Reading the link…';
+  try{
+    if(isShort(url)){
+      const R=window.CFG&&CFG.RESOLVER; if(!R){ st.textContent='Short Google links need the link resolver, which is not set up yet.'; return; }
+      const r=await withTimeout(fetch(R+'?u='+encodeURIComponent(url)),12000); const j=await r.json();
+      if(!j.url) throw new Error(j.error||'Could not open the short link'); url=j.url;
+    }
+    const g=parseGoogleLink(url); if(!g){ st.textContent='I could not find a place or route in that link.'; return; }
+    const pts=g.pts; let A,B;
+    if(g.place){ A=me?{lat:me.lat,lng:me.lng,main:'My location'}:null; B=await resolvePoint(pts[0]); }
+    else { A=await resolvePoint(pts[0]); B=await resolvePoint(pts[pts.length-1]); }
+    if(!B){ st.textContent='I could not locate the destination.'; return; }
+    if(A) setPoint('A',L.latLng(A.lat,A.lng),A.main); else { st.textContent='Destination set. Tap ◎ (or type a start) for point A.'; }
+    setPoint('B',L.latLng(B.lat,B.lng),B.main);
+    if(A){ st.textContent=''; $('paste').value=''; }
+  }catch(e){ st.textContent='Could not read that link ('+(e&&e.message||e)+').'; }
+}
+$('paste').addEventListener('input',e=>{ if(/https?:\/\//.test(e.target.value)) importLink(e.target.value); });
+$('pasteBtn').onclick=async()=>{ try{ const t=await navigator.clipboard.readText(); $('paste').value=t; importLink(t); }catch(e){ $('pasteMsg').textContent='Tap in the box and paste the link there.'; $('paste').focus(); } };
 
 // ---------- planning ----------
 function bikeRoute(a,b,endText){
