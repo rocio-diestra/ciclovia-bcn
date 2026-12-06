@@ -12,6 +12,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#000000">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css">
 <style>
 :root{--g:#12a150;--r:#e5484d;--ink:#16181d;--mut:#6b7280;--bg:#fff;--line:#e5e7eb}
 @media (prefers-color-scheme:dark){:root{--ink:#f3f4f6;--mut:#9ca3af;--bg:#1b1d22;--line:#2f333b}}
@@ -101,6 +102,9 @@ button.p{background:var(--g);border-color:var(--g);color:#fff;font-weight:600}
 <div id="loader"><div class="box"><div class="spin"></div><div id="lmsg">Loading…</div><div id="lerr" class="warn"></div><button id="retry" class="p" hidden style="margin-top:12px">Retry</button></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js"></script>
+<script src="config.js"></script>
 <script>
 /*CORE-START*/
 // ---------- Tunables ----------
@@ -310,7 +314,11 @@ const $=id=>document.getElementById(id);
 const WALK_KMH=4.8, WALK_DETOUR=1.25;
 const map=L.map('map',{zoomControl:false,preferCanvas:true}).fitBounds([[BBOX.s+.03,BBOX.w+.04],[BBOX.n-.03,BBOX.e-.04]]);
 L.control.zoom({position:'topright'}).addTo(map);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
+map.setMaxZoom(19);
+// Vector basemap from OpenFreeMap (free, no key, no usage limits). Styles: liberty (Google-like), bright, positron (minimal).
+const BASE_STYLE=(window.CFG&&CFG.BASE_STYLE)||'liberty';
+if(L.maplibreGL) L.maplibreGL({style:'https://tiles.openfreemap.org/styles/'+BASE_STYLE,attribution:'<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>'}).addTo(map);
+else L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
 const canvas=L.canvas({padding:.5});
 const netLayer=L.layerGroup().addTo(map), stLayer=L.layerGroup().addTo(map), blockLayer=L.layerGroup().addTo(map), routeLayer=L.layerGroup().addTo(map);
 let G=null, rec=null, stations=[];
@@ -489,11 +497,19 @@ async function suggest(which){
   const q=$('in'+which).value.trim(), box=$('sug'+which); const my=++sugSeq;
   if(q.length<2||q==='My location'||q==='Dropped pin'){box.hidden=true;return;}
   try{
-    const c=map.getCenter();
+    const c=map.getCenter(); let items;
+    const key=window.CFG&&CFG.MAPTILER_KEY;
+    if(key) try{
+      const u=`https://api.maptiler.com/geocoding/${encodeURIComponent(q)}.json?key=${key}&limit=6&language=en,es,ca&autocomplete=true&proximity=${c.lng.toFixed(4)},${c.lat.toFixed(4)}&bbox=${BBOX.w},${BBOX.s},${BBOX.e},${BBOX.n}`;
+      const r=await withTimeout(fetch(u),8000); const j=await r.json(); if(my!==sugSeq) return;
+      items=(j.features||[]).map(f=>{const main=(f.text||f.place_name)+(f.address?' '+f.address:''); const sub=(f.place_name||'').split(',').slice(1,3).join(',').trim(); return {main,sub,lat:f.center[1],lng:f.center[0]};});
+    }catch(e){ items=null; } // bad key or offline: fall back to Photon
+    if(!items||!items.length){
     const u=`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&lang=en&lat=${c.lat.toFixed(4)}&lon=${c.lng.toFixed(4)}&bbox=${BBOX.w},${BBOX.s},${BBOX.e},${BBOX.n}`;
     const r=await withTimeout(fetch(u),8000); const j=await r.json();
     if(my!==sugSeq) return; // a newer keystroke superseded this one
-    const items=(j.features||[]).map(f=>({...label(f.properties),lat:f.geometry.coordinates[1],lng:f.geometry.coordinates[0]}));
+    items=(j.features||[]).map(f=>({...label(f.properties),lat:f.geometry.coordinates[1],lng:f.geometry.coordinates[0]}));
+    }
     sugItems[which]=items; box.innerHTML='';
     if(!items.length){box.innerHTML='<div>No results in Barcelona — try the street name, or tap the map</div>';box.hidden=false;return;}
     for(const it of items){const d=document.createElement('div');
